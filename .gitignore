@@ -33,6 +33,7 @@ release-*.sh
 recreate-releases.sh
 
 # Device logs from testers (personal data — never in the public repo)
+/report/
 *dmesg*.txt
 *logcat*.txt
 *kmsg*.txt
