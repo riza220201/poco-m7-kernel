@@ -356,12 +356,12 @@ index 63fb7a80f6b65541ef8961c60989313b1c7c535e..a82eb6a13af233ea7f7eb69971f77fa7
  	lru_add_drain();
  
  	blk_start_plug(&plug);
-@@ -6020,6 +6159,8 @@ static void shrink_node(pg_data_t *pgdat, struct scan_control *sc)
+@@ -6041,6 +6180,8 @@ static void shrink_node(pg_data_t *pgdat, struct scan_control *sc,
  
  	prepare_scan_count(pgdat, sc);
  
 +	prepare_workingset_protection(pgdat, sc);
 +
- 	shrink_node_memcgs(pgdat, sc);
+ 	shrink_node_memcgs(pgdat, sc, memcg_full_walk);
  
  	if (reclaim_state) {

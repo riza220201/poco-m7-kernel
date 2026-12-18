@@ -10,6 +10,7 @@
 20-ntsync-mainline.patch        CONFIG_NTSYNC                ntsync_misc
 30-reflex-0.4.0-515.patch       CONFIG_CPU_FREQ_GOV_REFLEX   reflex_gov
 40-creek-balance.patch          CONFIG_CREEK_BALANCE         creek_balance_init
+45-cpufreq-governor-repair.patch CONFIG_CPUFREQ_GOVERNOR_REPAIR governor_repair_init
 50-adios-3.3.0-515.patch        CONFIG_MQ_IOSCHED_ADIOS      mq_adios
 60-kcompressd-0.5-515.patch     CONFIG_KCOMPRESSD            kcompressd_nodes
 70-le9uo-1.14-515.patch         -                            sysctl_workingset_protection

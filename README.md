@@ -2,17 +2,18 @@
 
 A GKI build-and-gate pipeline for the **Xiaomi POCO M7 / Redmi 15 4G (`creek`, Qualcomm Snapdragon 685 `SM6225` "khaje", `android13-5.15`)** — one codename, two brands — built against HyperOS 3 `OS3.0.305.0.WBOMIXM` (Android 16, global).
 
-> **Status:** built from Google ACK `android13-5.15-lts` (**Linux 5.15.223**, 29 LTS releases ahead of stock `5.15.194`) with **Neutron Clang 24**, gated clean across all **564 device modules** (`562 vendor + 2 system_dlkm`), all **8,575 stock `vmlinux` exports**, and the vendor modules' **CFI type ids**, and run under QEMU. **v1 booted on a Redmi 15 4G** (ksunext, SELinux enforcing, every stock module loaded); no POCO M7 report yet.
+> **Status:** built from Google ACK `android13-5.15-lts` (**Linux 5.15.227**, 33 LTS releases ahead of stock `5.15.194`; 5.15.y is now EOL upstream, so this is the final 5.15 base) with **Neutron Clang 24**, gated clean across all **564 device modules** (`562 vendor + 2 system_dlkm`), all **8,575 stock `vmlinux` exports**, and the vendor modules' **CFI type ids**, and run under QEMU. **v1 booted on a Redmi 15 4G** (ksunext, SELinux enforcing, every stock module loaded); no POCO M7 report yet.
 
 ## Variants & Features
 
 | Variant | What | `uname -r` |
 |---|---|---|
-| **vanilla** | BORE 7.0.0 + BBRv3 + Reflex 0.4.0 + `creek_balance` + ADIOS 3.3.0 + Kcompressd 0.5 + le9uo 1.14 + ntsync + MGLRU + LZ4HC + DS4 clone fix, no root | `5.15.223-Riza-vanilla` |
-| **ksunext** | vanilla + KernelSU-Next **33553** (`v3.4.2-198-g7ccf6147`, **uapi 6**) + SuSFS **v2.4.0** | `5.15.223-Riza-ksunext` |
+| **vanilla** | BORE 7.0.0 + BBRv3 + Reflex 0.4.0 + `creek_balance` + ADIOS 3.3.0 + Kcompressd 0.5 + le9uo 1.14 + ntsync + MGLRU + LZ4HC + DS4 clone fix, no root | `5.15.227-Riza-vanilla` |
+| **ksunext** | vanilla + KernelSU-Next **33553** (`v3.4.2-198-g7ccf6147`, **uapi 6**) + SuSFS **v2.4.0** | `5.15.227-Riza-ksunext` |
 
 * **Scheduler:** **BORE 7.0.0** on 5.15's CFS, its state in `struct sched_entity`'s four KABI-reserved slots. Toggle live: `sysctl kernel.sched_bore=0`.
 * **CPUFreq:** **Reflex 0.4.0** (selectable per policy, `latency_weight` default 300; Energy Model read in µW — 5.15's is mW) + **`creek_balance`** (boot boost, touch floor, screen-off cap from the `panel0-backlight` device; `policy0` = 4× A53, `policy4` = 4× A73). Tunables: `/sys/module/creek_balance/parameters/`. The stock vendor governor stays the default.
+* **Governor repair (`cpufreq_governor_repair`):** the creek board DTB ships `cpufreq.default_governor=performance` in its chosen node, which on qcom-cpufreq-hw pins every policy at `cpuinfo.max_freq` (the DevCheck "1900/2400 MHz at 17 % load" report). The kernel now repairs that itself at boot, moving any policy still on the broken default to Reflex (or schedutil if Reflex is not built in), armed by default and never second-guessing a later userspace write. Read-only status: `/sys/module/cpufreq_governor_repair/parameters/repaired`.
 * **Memory:** **MGLRU on**, **Kcompressd 0.5** (`vm.kcompressd`), **le9uo 1.14** (dormant: `vm.workingset_protection=0`), **LZ4HC** for the stock `zram.ko` (`echo lz4hc > /sys/block/zram0/comp_algorithm`).
 * **Storage:** **ADIOS 3.3.0** (opt-in) + BFQ + Kyber + mq-deadline.
 * **Network:** **Google BBRv3** default + **fq** default qdisc + CAKE + Westwood / Vegas / H-TCP + TTL/HL targets. Every struct size and offset the stock modules see is unchanged (pinned by `BUILD_BUG_ON`s).

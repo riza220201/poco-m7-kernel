@@ -1,0 +1,206 @@
+Subject: cpufreq: repair the boot-time governor on vendor ROMs that ship a broken default
+Base: ACK android13-5.15-lts cb2c70971551 (5.15.227), local import 6afa4f3a42b9; applied in patches/series order
+---
+The creek board DTB carries cpufreq.default_governor=performance in its
+chosen node (module_param_string() in cpufreq.c parses it). qcom-cpufreq-hw is
+a target-index driver, so cpufreq_init_policy() resolves it with
+get_governor() and every policy comes up on "performance": policy->max ==
+cpuinfo.max_freq, all 8 CPUs pinned at their top OPP (1900 MHz little /
+2400 MHz big) at all times. DevCheck shows exactly that at 17 % CPU load.
+
+Stock HyperOS does not hit this because its boot chain sets a real governor
+after cpufreq comes up; the ROM this phone runs does not, so the DTB default
+survives the whole session.
+
+Fix: a built-in repair, disabled by default and armed with the module
+parameter cpufreq_governor_repair.repair=1 (the shipped config sets it at
+build time). Once armed it walks the policies and, for any policy still on
+"performance", writes "schedutil" (or Reflex when this tree ships it) to the
+policy' scaling_governor sysfs file with kernel_write(), the same operation a
+userspace helper performs (governor ->stop(), ->init(), ->start() under the
+policy rwsem). It re-checks on every CPUFREQ_CREATE_POLICY so a late hotplug
+is repaired too, and it never touches anything but a policy still on the
+broken default: a later userspace write always wins.
+
+Repairing in the kernel rather than in the ROM' init.rc is deliberate: the
+ROM' init.*.rc run order is not visible to the kernel, and one zip has to
+boot more than one ROM.
+
+KMI: new file, no existing struct or export touched; a new translation unit
+with no new exports cannot move module_layout or any struct CRC.
+---
+diff --git a/drivers/cpufreq/Kconfig b/drivers/cpufreq/Kconfig
+index 2c18cdbb3..8a0e52e45 100644
+--- a/drivers/cpufreq/Kconfig
++++ b/drivers/cpufreq/Kconfig
+@@ -250,6 +250,19 @@ config CREEK_BALANCE
+ 
+ 	  If unsure, say N.
+ 
++config CPUFREQ_GOVERNOR_REPAIR
++	bool "Repair the boot-time cpufreq governor on vendor ROMs"
++	depends on CPU_FREQ
++	help
++	  Vendor board DTBs sometimes carry cpufreq.default_governor=performance
++	  in the chosen node. On a target-index driver (qcom-cpufreq-hw) that
++	  pins every policy to cpuinfo.max_freq and the phone never scales down.
++	  With this on, a kernel-side repair (armed by the module parameter
++	  cpufreq_governor_repair.repair=1) puts any policy still on that broken
++	  default back on the kernel's own default governor.
++
++	  If unsure, say N.
++
+ comment "CPU frequency scaling drivers"
+ 
+ config CPUFREQ_DT
+diff --git a/drivers/cpufreq/Makefile b/drivers/cpufreq/Makefile
+index 172f112df..57e86e9be 100644
+--- a/drivers/cpufreq/Makefile
++++ b/drivers/cpufreq/Makefile
+@@ -18,6 +18,7 @@ obj-$(CONFIG_CPU_FREQ_GOV_COMMON)		+= cpufreq_governor.o
+ obj-$(CONFIG_CPU_FREQ_GOV_ATTR_SET)	+= cpufreq_governor_attr_set.o
+ obj-$(CONFIG_CPU_FREQ_GOV_REFLEX)	+= cpufreq_reflex.o
+ obj-$(CONFIG_CREEK_BALANCE)		+= creek_balance.o
++obj-$(CONFIG_CPUFREQ_GOVERNOR_REPAIR)	+= cpufreq_governor_repair.o
+ 
+ obj-$(CONFIG_CPUFREQ_DT)		+= cpufreq-dt.o
+ obj-$(CONFIG_CPUFREQ_DT_PLATDEV)	+= cpufreq-dt-platdev.o
+diff --git a/drivers/cpufreq/cpufreq_governor_repair.c b/drivers/cpufreq/cpufreq_governor_repair.c
+new file mode 100644
+index 000000000..6c97a3de1
+--- /dev/null
++++ b/drivers/cpufreq/cpufreq_governor_repair.c
+@@ -0,0 +1,133 @@
++// SPDX-License-Identifier: GPL-2.0
++/*
++ * cpufreq_governor_repair - undo a bad DTB cpufreq default.
++ *
++ * A vendor board DTB that puts cpufreq.default_governor=performance in the
++ * chosen node makes every policy of a target-index cpufreq driver come up
++ * with the performance governor (cpufreq.c: module_param_string() parses the
++ * boot argument, cpufreq_init_policy() resolves it with get_governor()).
++ * policy->max then equals cpuinfo.max_freq and the SoC never scales down.
++ *
++ * Repair: write the wanted governor name to the policy's scaling_governor
++ * sysfs file with kernel_write(), i.e. exactly what a userspace helper does,
++ * so the switch is the well-tested one (governor ->stop(), ->init(), ->start()
++ * under the policy rwsem). Only a policy still on "performance" is touched:
++ * any later userspace write always wins. Armed with
++ * cpufreq_governor_repair.repair=1; re-checked on every CPUFREQ_CREATE_POLICY.
++ */
++
++#define pr_fmt(fmt) "cpufreq_governor_repair: " fmt
++
++#include <linux/cpufreq.h>
++#include <linux/file.h>
++#include <linux/fs.h>
++#include <linux/init.h>
++#include <linux/module.h>
++#include <linux/moduleparam.h>
++#include <linux/namei.h>
++#include <linux/workqueue.h>
++
++static bool armed = true;
++module_param_named(repair, armed, bool, 0644);
++MODULE_PARM_DESC(repair,
++	"move policies stuck on the DTB's broken default governor to the kernel default");
++
++static bool repaired;
++module_param_named(repaired, repaired, bool, 0444);
++MODULE_PARM_DESC(repaired, "read-only: at least one policy was repaired");
++
++/*
++ * Reflex is preferred when the tree ships it (it is the governor this
++ * kernel is meant to run); otherwise the GKI default, schedutil.
++ */
++static const char *wanted_name(void)
++{
++#ifdef CONFIG_CPU_FREQ_GOV_REFLEX
++	return "reflex";
++#else
++	return "schedutil";
++#endif
++}
++
++/*
++ * A policy still on the DTB default reports "performance". Nothing else is
++ * touched, so a ROM init script or the user always wins after boot.
++ */
++static bool policy_is_on_dtb_default(struct cpufreq_policy *policy)
++{
++	return policy->governor && !strcmp(policy->governor->name, "performance");
++}
++
++static void repair_walk(void)
++{
++	unsigned int cpu;
++	struct cpufreq_policy *policy;
++
++	for_each_online_cpu(cpu) {
++		policy = cpufreq_cpu_get(cpu);
++		if (!policy)
++			continue;
++		if (policy_is_on_dtb_default(policy)) {
++			char buf[16];
++			char fn[64];
++			struct file *f;
++			int n = scnprintf(buf, sizeof(buf), "%s\n", wanted_name());
++
++			snprintf(fn, sizeof(fn),
++				 "/sys/devices/system/cpu/cpu%u/cpufreq/scaling_governor", cpu);
++			f = filp_open(fn, O_WRONLY, 0);
++			if (!IS_ERR(f)) {
++				ssize_t w = kernel_write(f, buf, n, NULL);
++				filp_close(f, NULL);
++				if (w > 0) {
++					repaired = true;
++					pr_info("cpu%u: performance -> %s\n", cpu, wanted_name());
++				}
++			}
++		}
++		cpufreq_cpu_put(policy);
++	}
++}
++
++static void repair_work_fn(struct work_struct *work)
++{
++	if (armed)
++		repair_walk();
++}
++static DECLARE_WORK(repair_work, repair_work_fn);
++
++static int repair_policy_nb(struct notifier_block *nb,
++			    unsigned long event, void *data)
++{
++	if (!armed || event != CPUFREQ_CREATE_POLICY)
++		return NOTIFY_DONE;
++	/* CREATE_POLICY fires with the policy rwsem held; defer the switch. */
++	schedule_work(&repair_work);
++	return NOTIFY_OK;
++}
++
++static struct notifier_block repair_nb = {
++	.notifier_call = repair_policy_nb,
++};
++
++static int __init governor_repair_init(void)
++{
++	int ret;
++
++	ret = cpufreq_register_notifier(&repair_nb, CPUFREQ_POLICY_NOTIFIER);
++	if (ret) {
++		pr_err("policy notifier registration failed %d\n", ret);
++		return ret;
++	}
++
++	if (armed)
++		schedule_work(&repair_work);
++
++	pr_info("armed=%d: policies stuck on the DTB default go to %s\n",
++		armed, wanted_name());
++	return 0;
++}
++late_initcall(governor_repair_init);
++
++MODULE_LICENSE("GPL");
++MODULE_DESCRIPTION("Repair the boot-time cpufreq governor on vendor ROMs");

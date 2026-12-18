@@ -11,11 +11,11 @@
 # KMI generation 8 on both sides; module_layout 0x0222dd63.
 KERNEL_COMMON_URL="https://android.googlesource.com/kernel/common"
 KERNEL_COMMON_BRANCH="android13-5.15-lts"
-KERNEL_COMMON_UPSTREAM_REF="f181319b13edc6e68c367bc247e36bc255097483"   # branch tip 2026-11-15
-KERNEL_COMMON_VERSION="5.15.223"
+KERNEL_COMMON_UPSTREAM_REF="cb2c70971551f1ab832c72a3ad5c22e50aaad6c8"   # branch tip 2026-12-02 (includes the kernel.org 5.15.227 merge)
+KERNEL_COMMON_VERSION="5.15.227"
 # The tarball is imported as ONE local commit with fixed identity and dates
 # (tools/fetch-kernel-source.sh), so its hash is reproducible:
-KERNEL_COMMON_REF="382ab0ad8696dd43a5d08e6d9cf2ef7265a4a1d0"   # local import of the tarball (fixed identity + dates)
+KERNEL_COMMON_REF="6afa4f3a42b9a8b99bbb3b09dcd5bbab9050b731"   # local import of the tarball (fixed identity + dates)
 
 # ── Toolchain (Neutron clang 24) ─────────────────────────────────────────────
 CLANG_VERSION="neutron-clang-06092026 (clang 24.0.0git, llvm f42c87ba)"
@@ -34,4 +34,7 @@ WILDKSU_VER_EXPECT="33553"                                   # 30000 + rev-count
 # creek-susfs-20261115 in .build/susfs-515. Core files == the RS4 v10's 36c017ec minus its
 # 5.10-only susfs_get_data_path helper (5.15's 50_ never calls it).
 SUSFS_UPSTREAM_REF="9da0b0e"
-SUSFS_REF="31529ed066931ab7383c3e9f2b6d62f18dbcf953"
+# 3b42fbea = 31529ed + the 5.15.227 re-anchor (clone_mnt MNT_UMOUNT, stat.c
+# attributes_mask / vfs_fstat / vfs_statx line moves). Local commit on top of
+# the bundled branch; see JOURNAL.
+SUSFS_REF="3b42fbeace4ccf93f175c073156b4de40bf47af7"

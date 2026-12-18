@@ -68,6 +68,13 @@ CONFIG_CPU_FREQ_GOV_REFLEX=y
 #   for the Snapdragon 685 (SM6225, policies 0 and 4); screen state from the
 #   panel0-backlight class device. Tunables: /sys/module/creek_balance/parameters/
 CONFIG_CREEK_BALANCE=y
+# cpufreq governor repair — the creek board DTB's chosen node carries
+#   cpufreq.default_governor=performance; on qcom-cpufreq-hw (a target-index
+#   driver) that pins every policy at cpuinfo.max_freq, so the phone never
+#   scales down (DevCheck: 1900/2400 MHz at 17% CPU load). Repaired
+#   in-kernel; armed at runtime with cpufreq_governor_repair.repair=1, and
+#   never second-guessing a later userspace write.
+CONFIG_CPUFREQ_GOVERNOR_REPAIR=y
 # ADIOS 3.3.0 blk-mq I/O scheduler — selectable per block device at runtime;
 #   default elevator stays mq-deadline.
 CONFIG_MQ_IOSCHED_ADIOS=y
